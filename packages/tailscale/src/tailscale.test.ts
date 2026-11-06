@@ -77,11 +77,12 @@ function mockHandle(result: { stdout?: string; stderr?: string; code?: number })
 }
 
 // The executable name depends on the host platform (`tailscale.exe` on
-// Windows), so pin it: these tests assert the posix spelling.
+// Windows), and `T3CODE_TAILSCALE_SOCKET` prefixes `--socket=...`, so pin both.
 function layerSpawner(spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]) {
-  return Layer.merge(
+  return Layer.mergeAll(
     Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
     Layer.succeed(HostProcess.Platform, "linux"),
+    Layer.succeed(HostProcess.Environment, {}),
   );
 }
 
@@ -281,6 +282,31 @@ describe("tailscale", () => {
       const disabled = yield* parseTailscaleStatus(`{"Self":{"CapMap":{"funnel":null}}}`);
       assert.equal(disabled.httpsServeEnabled, false);
     }),
+  );
+
+  it.effect(
+    "prefixes tailscale invocations with --socket when T3CODE_TAILSCALE_SOCKET is set",
+    () => {
+      const socketLayer = Layer.merge(
+        layerMockSpawner((command, args) => {
+          assert.equal(command, "tailscale");
+          assert.deepEqual(args, [
+            "--socket=/home/me/.tailscaled/tailscaled.sock",
+            "status",
+            "--json",
+          ]);
+          return { stdout: tailscaleStatusJson };
+        }),
+        Layer.succeed(HostProcess.Environment, {
+          T3CODE_TAILSCALE_SOCKET: "/home/me/.tailscaled/tailscaled.sock",
+        }),
+      );
+
+      return Effect.gen(function* () {
+        const status = yield* readTailscaleStatus.pipe(Effect.provide(socketLayer));
+        assert.equal(status.magicDnsName, "desktop.tail.ts.net");
+      });
+    },
   );
 
   it.effect("keeps nonzero exit diagnostics structured", () => {
