@@ -12,6 +12,7 @@ import * as References from "effect/References";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { CLOUD_LINKED_USER_ID } from "../cloud/config.ts";
 import * as ServerConfig from "../config.ts";
 import * as Identify from "./Identify.ts";
 
@@ -80,4 +81,18 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("telemetry identi
       );
     }).pipe(Effect.provide(layerIdentity("t3-telemetry-identify-install-"))),
   );
+
+  it.effect("never reads linked Connect account secrets for server owner attribution", () => {
+    const logs: CapturedLog[] = [];
+
+    return Effect.gen(function* () {
+      const secrets = yield* ServerSecretStore.ServerSecretStore;
+      assert.deepEqual(yield* Identify.getServerOwners, []);
+
+      yield* secrets.set(CLOUD_LINKED_USER_ID, new TextEncoder().encode("user_connect"));
+
+      assert.deepEqual(yield* Identify.getServerOwners, []);
+      assert.deepEqual(logs, []);
+    }).pipe(Effect.provide(layerIdentity("t3-telemetry-identify-owners-", logs)));
+  });
 });
