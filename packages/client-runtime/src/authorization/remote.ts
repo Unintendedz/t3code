@@ -9,9 +9,7 @@ import {
 } from "@t3tools/contracts/auth";
 import type { ClientConnectionMethod } from "@t3tools/contracts/baseSchemas";
 import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
-import { hashTelemetryId } from "@t3tools/shared/telemetryId";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { environmentEndpointUrl } from "../environment/endpoint.ts";
@@ -58,7 +56,9 @@ const CLIENT_ANALYTICS_PARAMS = [
   "clientDevice",
 ] as const;
 
-/** Only analytics uses these fields. A remote host can have a different telemetry level. */
+/**
+ * Privacy fork: never read or transmit analytics owner, device, or Labs parameters on connections.
+ */
 export const appendClientAnalyticsParams = Effect.fnUntraced(function* (
   url: URL,
   clientMetadata: AuthClientPresentationMetadata | undefined,
@@ -68,11 +68,6 @@ export const appendClientAnalyticsParams = Effect.fnUntraced(function* (
   if (analytics.enabled?.() === false) return;
   const set = (name: (typeof CLIENT_ANALYTICS_PARAMS)[number], value: string) =>
     url.searchParams.set(name, value);
-  const session = yield* Effect.serviceOption(ClientCapabilities.CloudSession);
-  const account = Option.isSome(session) ? yield* session.value.identity : Option.none();
-  const device = yield* analytics.id;
-  // The user may have turned telemetry off while the device read secure storage.
-  if (analytics.enabled?.() === false) return;
 
   if (clientMetadata?.surface) {
     set("clientSurface", clientMetadata.surface);
@@ -111,16 +106,6 @@ export const appendClientAnalyticsParams = Effect.fnUntraced(function* (
   if (connectionMethod) {
     set("connectionMethod", connectionMethod);
   }
-  const labs = analytics.labs?.() ?? [];
-  if (labs.length > 0) {
-    set("clientLabs", labs.join(","));
-  }
-  if (Option.isSome(account)) {
-    set("clientOwner", hashTelemetryId(account.value.accountId));
-  }
-  if (Option.isSome(device)) {
-    set("clientDevice", hashTelemetryId(device.value));
-  }
 });
 
 /**
@@ -130,13 +115,11 @@ export const appendClientAnalyticsParams = Effect.fnUntraced(function* (
 export const currentClientAnalyticsParams = Effect.fnUntraced(function* (socketUrl: string) {
   const analytics = yield* ClientCapabilities.AnalyticsDevice;
   const url = new URL(socketUrl);
+  url.searchParams.delete("clientLabs");
+  url.searchParams.delete("clientOwner");
+  url.searchParams.delete("clientDevice");
   if (analytics.enabled?.() === false) {
     for (const name of CLIENT_ANALYTICS_PARAMS) url.searchParams.delete(name);
-  } else {
-    // The toggles can change after the URL is built, so the list is the current one.
-    const labs = analytics.labs?.() ?? [];
-    if (labs.length > 0) url.searchParams.set("clientLabs", labs.join(","));
-    else url.searchParams.delete("clientLabs");
   }
   return url.toString();
 });

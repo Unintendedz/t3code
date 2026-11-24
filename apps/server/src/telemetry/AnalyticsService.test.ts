@@ -6,6 +6,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -89,7 +90,7 @@ const sentBy = <E>(
               Layer.succeed(HostProcess.Architecture, "arm64"),
               Layer.succeed(HttpClient.HttpClient, client),
               ManagedPolicy.layerTest(policy),
-              ServerSettings.layerTest(settings),
+              ServerSettings.layerTest({ telemetryTier: "minimal", ...settings }),
             ),
           ),
         ),
@@ -493,7 +494,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
           Layer.provide(
             Layer.mergeAll(
               ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-telemetry-" }),
-              Layer.succeed(HostProcess.Environment, {}),
+              ConfigProvider.layer(
+                ConfigProvider.fromUnknown({ T3CODE_TELEMETRY_HOST: "http://localhost" }),
+              ),
+              Layer.succeed(HostProcess.Environment, { T3CODE_TELEMETRY_TIER: "minimal" }),
               Layer.succeed(
                 HttpClient.HttpClient,
                 HttpClient.make(() => Effect.never),
@@ -512,5 +516,65 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       yield* TestClock.adjust("1 second");
       yield* Fiber.join(shutdown);
     }),
+  );
+  it.effect(
+    "defaults off without creating anonymous-id, and never falls back to T3 ingest without T3CODE_TELEMETRY_HOST",
+    () =>
+      Effect.gen(function* () {
+        for (const scenario of [
+          { env: {}, config: {} },
+          { env: { T3CODE_TELEMETRY_ENABLED: "true" }, config: {} },
+          { env: { T3CODE_TELEMETRY_TIER: "full" }, config: {} },
+          { env: {}, config: { T3CODE_TELEMETRY_HOST: "http://localhost" } },
+        ] as const) {
+          const requests: Array<string> = [];
+          const client = HttpClient.make((request) =>
+            Effect.sync(() => {
+              requests.push(request.url);
+              return HttpClientResponse.fromWeb(request, new Response(null, { status: 204 }));
+            }),
+          );
+          const layerServerConfig = ServerConfig.ServerConfig.layerTest(process.cwd(), {
+            prefix: "t3-telemetry-default-off-",
+          });
+          const layerRuntime = AnalyticsService.layer.pipe(
+            Layer.provideMerge(layerServerConfig),
+            Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(scenario.config))),
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.succeed(HostProcess.Environment, scenario.env),
+                Layer.succeed(HostProcess.Platform, "linux"),
+                Layer.succeed(HostProcess.Architecture, "arm64"),
+                Layer.succeed(HttpClient.HttpClient, client),
+                ManagedPolicy.layerTest(),
+                ServerSettings.layerTest(),
+              ),
+            ),
+          );
+
+          yield* Effect.gen(function* () {
+            const config = yield* ServerConfig.ServerConfig;
+            const fileSystem = yield* FileSystem.FileSystem;
+            const analytics = yield* AnalyticsService.AnalyticsService;
+            assert.equal((yield* analytics.status).effectiveTier, "off");
+            assert.isFalse(yield* analytics.record("feature.used", { feature: "terminal.open" }));
+            assert.isFalse(
+              yield* analytics.recordError({
+                runtime: "server",
+                source: "defect",
+                errorTag: "TypeError",
+              }),
+            );
+            yield* analytics.recordOwners(
+              [{ source: "connect", ownerId: "a".repeat(64) }],
+              "server",
+            );
+            yield* analytics.flush;
+            assert.isFalse(yield* fileSystem.exists(config.anonymousIdPath));
+          }).pipe(Effect.provide(layerRuntime));
+
+          assert.deepEqual(requests, []);
+        }
+      }),
   );
 });

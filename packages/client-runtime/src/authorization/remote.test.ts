@@ -6,7 +6,6 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
 import { EnvironmentAuthInvalidError } from "@t3tools/contracts/environmentHttp";
-import { hashTelemetryId } from "@t3tools/shared/telemetryId";
 import {
   bootstrapRemoteBearerSession,
   exchangeRemoteDpopAccessToken,
@@ -267,7 +266,7 @@ describe("remote environment authorization", () => {
     }),
   );
 
-  it.effect("names the signed-in Connect account and this device by hash only", () =>
+  it.effect("does not attach analytics owner, device, or labs params to connection URLs", () =>
     Effect.gen(function* () {
       const fetch = recordedFetch(
         Response.json({ ticket: "ws-ticket", expiresAt: "2026-05-01T12:05:00.000Z" }),
@@ -288,15 +287,18 @@ describe("remote environment authorization", () => {
             }),
           ),
           Effect.provideService(ClientCapabilities.AnalyticsDevice, {
+            labs: () => ["mcpGateway"],
             id: Effect.succeedSome("device-1"),
           }),
         ),
       );
 
-      expect(url.searchParams.get("clientOwner")).toBe(hashTelemetryId("user_connect"));
-      expect(url.searchParams.get("clientDevice")).toBe(hashTelemetryId("device-1"));
+      expect(url.searchParams.get("clientOwner")).toBeNull();
+      expect(url.searchParams.get("clientDevice")).toBeNull();
+      expect(url.searchParams.get("clientLabs")).toBeNull();
       expect(url.toString()).not.toContain("user_connect");
       expect(url.toString()).not.toContain("device-1");
+      expect(url.toString()).not.toContain("mcpGateway");
     }),
   );
 
@@ -334,7 +336,7 @@ describe("remote environment authorization", () => {
     }),
   );
 
-  it.effect("keeps analytics out of the handshake when consent is missing or withdrawn", () =>
+  it.effect("keeps analytics out of the handshake when consent is missing and never reads device ids", () =>
     Effect.gen(function* () {
       let enabled = false;
       let reads = 0;
@@ -350,6 +352,7 @@ describe("remote environment authorization", () => {
         }),
         Effect.provideService(ClientCapabilities.AnalyticsDevice, {
           enabled: () => enabled,
+          labs: () => ["mcpGateway"],
           id: Effect.gen(function* () {
             reads++;
             enabled = false;
@@ -357,15 +360,18 @@ describe("remote environment authorization", () => {
           }),
         }),
       );
-      const expected = {
+      expect(yield* connect).toEqual({
         socketUrl: "wss://remote.example.com/ws",
         socketHeaders: { authorization: "Bearer bearer-token" },
-      };
-      expect(yield* connect).toEqual(expected);
+      });
       expect(reads).toBe(0);
       enabled = true;
-      expect(yield* connect).toEqual(expected);
-      expect(reads).toBe(1);
+      const connected = yield* connect;
+      const connectedUrl = new URL(connected.socketUrl);
+      expect(connectedUrl.searchParams.get("clientOwner")).toBeNull();
+      expect(connectedUrl.searchParams.get("clientDevice")).toBeNull();
+      expect(connectedUrl.searchParams.get("clientLabs")).toBeNull();
+      expect(reads).toBe(0);
     }),
   );
 });

@@ -114,9 +114,7 @@ function retryDelayMs(failures: number, random: number): number {
 }
 
 const TelemetryEnvConfig = Config.all({
-  ingestHost: Config.String("T3CODE_TELEMETRY_HOST").pipe(
-    Config.withDefault("https://ingest.t3.codes"),
-  ),
+  ingestHost: Config.String("T3CODE_TELEMETRY_HOST").pipe(Config.withDefault("")),
   flushBatchSize: Config.Number("T3CODE_TELEMETRY_FLUSH_BATCH_SIZE").pipe(Config.withDefault(20)),
   maxBufferedEvents: Config.Number("T3CODE_TELEMETRY_MAX_BUFFERED_EVENTS").pipe(
     Config.withDefault(1_000),
@@ -222,6 +220,34 @@ export const make = Effect.gen(function* () {
   // Desktop shell discovery updates this record in place, so it is read again for each status.
   const hostEnvironment = yield* HostProcess.Environment;
   // A managed policy can switch analytics off over the environment, never on.
+  const hasDestination = telemetryConfig.ingestHost.trim() !== "";
+  // Avoid reading identity files, writing anonymous-id, or running flush fibers when no endpoint is configured.
+  if (!hasDestination) {
+    const disabledStatus: ServerTelemetryStatus = {
+      effectiveTier: "off",
+      configuredTier: "off",
+      lockedBy: "environment",
+      lockDetail: "T3CODE_TELEMETRY_HOST",
+    };
+    return AnalyticsService.of({
+      status: Effect.succeed(disabledStatus),
+      statusChanges: Stream.make(disabledStatus),
+      record: Effect.fn("AnalyticsService.record")(() => Effect.succeed(false)),
+      recordError: Effect.fn("AnalyticsService.recordError")(() => Effect.succeed(false)),
+      setTier: Effect.fn("AnalyticsService.setTier")(() =>
+        Effect.fail(
+          new TelemetryLockedError({
+            lockedBy: "environment",
+            lockDetail: "T3CODE_TELEMETRY_HOST",
+            effectiveTier: "off",
+          }),
+        ),
+      ),
+      flush: Effect.void,
+      recordOwners: Effect.fn("AnalyticsService.recordOwners")(() => Effect.void),
+      watchOwners: () => Effect.void,
+    });
+  }
   const deniedByPolicy = ManagedPolicy.deniedBy(yield* ManagedPolicy.ManagedPolicy, "telemetry");
   const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   // A saved choice that cannot be read never turns telemetry on.
