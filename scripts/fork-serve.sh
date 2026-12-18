@@ -9,12 +9,14 @@ cd "$(cd "$(dirname "$0")/.." && pwd)"
 label="dev.t3code.fork"
 t3_home="${T3CODE_HOME:-$HOME/.t3-private}"
 port="${T3CODE_PORT:-3780}"
-log_file="${t3_home}/fork-server.log"
+# Launchd's xpcproxy opens stdout/stderr before exec and is denied Removable Volumes TCC,
+# so keep the log on the internal disk even when T3CODE_HOME lives on /Volumes/...
+log_file="${T3CODE_LOG_FILE:-$HOME/Library/Logs/t3code-fork-server.log}"
 plist="$HOME/Library/LaunchAgents/${label}.plist"
 domain="gui/$(id -u)"
 # A tailscaled on a non-default socket (tailscale --socket=...). Baked into the service at start.
 tailscale_socket="${T3CODE_TAILSCALE_SOCKET:-}"
-mkdir -p "${t3_home}" "$(dirname "${plist}")"
+mkdir -p "${t3_home}" "$(dirname "${plist}")" "$(dirname "${log_file}")"
 
 write_plist() {
   local socket_env=""
@@ -59,16 +61,20 @@ unload() {
   while loaded; do sleep 0.2; done
 }
 
-# pair finds the server through its runtime file, which appears a moment after launch.
+# pair finds the server through its runtime file, which appears after DB migrations and listen.
 wait_ready() {
   local runtime="${t3_home}/userdata/server-runtime.json"
-  for _ in $(seq 1 150); do
-    local pid
-    pid="$(node -p "try { require('${runtime}').pid ?? '' } catch { '' }")"
-    [[ -n "${pid}" ]] && kill -0 "${pid}" 2>/dev/null && return 0
+  local timeout="${T3CODE_READY_TIMEOUT:-120}"
+  local deadline=$((SECONDS + timeout))
+  while ((SECONDS < deadline)); do
+    if [[ -f "${runtime}" ]]; then
+      local pid
+      pid="$(node -p "try { require('${runtime}').pid ?? '' } catch { '' }")"
+      [[ -n "${pid}" ]] && kill -0 "${pid}" 2>/dev/null && return 0
+    fi
     sleep 0.2
   done
-  echo "${label} did not become ready within 30s. See: scripts/fork-serve.sh log" >&2
+  echo "${label} did not become ready within ${timeout}s. See: scripts/fork-serve.sh log" >&2
   exit 1
 }
 
