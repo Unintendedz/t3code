@@ -9,11 +9,6 @@ import {
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
 import { MessageId, type TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
-import {
-  agentDelegateWorktrees,
-  agentGitDirectories,
-  agentWorkingDirectories,
-} from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
@@ -32,12 +27,12 @@ import { AssistantCitationSource } from "./AssistantCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
 import { cn } from "~/lib/utils";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
-import { readEnvironmentThreadsWithFamily, readThreadTurnItems } from "../../state/entities";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { EditAsForkMessageButton } from "../../fork/EditAsForkDialog";
+import { resolveAssistantAgentDirectoryGroups } from "../../fork/assistantAgentDirectories";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
@@ -81,30 +76,13 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               renderInsights
               previewMarkdownFences
               cwd={ctx.markdownCwd}
-              agentDirectories={() => {
-                const { threadRef, markdownCwd } = ctx;
-                const reply = row.projectedItem;
-                if (!threadRef || !reply || !markdownCwd) return { worked: [] };
-                const items = readThreadTurnItems(threadRef);
-                const visited = agentWorkingDirectories(items, reply, markdownCwd);
-                return {
-                  git: () =>
-                    agentGitDirectories(items, reply, markdownCwd, [markdownCwd, ...visited]),
-                  worked: [
-                    () => visited,
-                    async () =>
-                      agentDelegateWorktrees(
-                        items,
-                        reply,
-                        [markdownCwd, ...visited],
-                        await readEnvironmentThreadsWithFamily(
-                          threadRef.environmentId,
-                          reply.sourceThreadId,
-                        ),
-                      ),
-                  ],
-                };
-              }}
+              agentDirectories={() =>
+                resolveAssistantAgentDirectoryGroups(
+                  ctx.threadRef,
+                  row.projectedItem,
+                  ctx.markdownCwd,
+                )
+              }
               threadRef={ctx.threadRef ?? undefined}
               isStreaming={Boolean(row.message.streaming)}
               streamingId={row.message.id}
