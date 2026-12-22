@@ -31,6 +31,7 @@ export type ThreadActionMenuId =
   | "share-guest"
   | "move-workspace"
   | "continue-elsewhere"
+  | "edit-as-fork"
   | "copy"
   | "copy-path"
   | "copy-branch"
@@ -472,6 +473,10 @@ export function buildSidebarThreadMenuItems(
         label: resolve(msg("Rename…")),
         disabled: state.canRename === false,
       },
+      {
+        id: "edit-as-fork",
+        label: resolve(msg("Edit & fork…")),
+      },
       ...(state.supports.titleRegeneration
         ? [
             {
@@ -611,6 +616,11 @@ export function buildThreadActionMenuItems(
       icon: "pencil",
       disabled: state.canRename === false,
       separatorBefore: true,
+    },
+    {
+      id: "edit-as-fork",
+      label: resolve(msg("Edit & fork conversation…")),
+      icon: "git-branch",
     },
     ...(state.supports.titleRegeneration
       ? [

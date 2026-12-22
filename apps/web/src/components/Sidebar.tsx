@@ -188,6 +188,7 @@ import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
+import { openEditAsForkDialog } from "../fork/editAsForkState";
 import {
   buildThreadRouteParams,
   resolveActiveThreadRouteRef,
@@ -3552,6 +3553,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "continue-elsewhere":
             openThreadHandoffDialog(threadRef);
+            return;
+          case "edit-as-fork":
+            openEditAsForkDialog(threadRef);
             return;
           case "regenerate-title": {
             if (isRegeneratingTitle) return;

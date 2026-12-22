@@ -114,6 +114,7 @@ import {
   userMessageFileLabel,
 } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { EditAsForkMessageButton } from "../../fork/EditAsForkDialog";
 
 // Drawn inside the media so dark screenshots keep an edge on the dark background.
 const MEDIA_EDGE_CLASS_NAME =
@@ -556,6 +557,7 @@ function AutomationMessageRow({
               {typeof revertTurnCount === "number" && (
                 <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
               )}
+              <EditAsForkMessageButton focusItemId={row.projectedItem?.sourceItemId} />
               <MessageCopyButton text={text} variant="ghost" />
               {promptLink !== null && (
                 <MessageCopyButton
@@ -1107,6 +1109,7 @@ function UserTimelineRow({
         {typeof revertTurnCount === "number" && (
           <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
         )}
+        <EditAsForkMessageButton focusItemId={row.projectedItem?.sourceItemId} />
         {copyText && (
           <MessageCopyButton
             text={contextClipboardFragment ? copyText : plainText}

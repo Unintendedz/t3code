@@ -101,6 +101,7 @@ import {
   EnvironmentSpeechStatus,
   EnvironmentSpeechTranscriptionResult,
 } from "./speech.ts";
+import { ForkEditThreadInput, ForkEditThreadResult } from "./forkEdit.ts";
 import { PeerLinkClientPairingCredential, PeerLinkClientPairingRequest } from "./peerLink.ts";
 import { SecretReference } from "./secretReference.ts";
 import {
@@ -1211,11 +1212,22 @@ class EnvironmentWebhooksHttpApi extends HttpApiGroup.make("webhooks")
   .add(HttpApiEndpoint.get("webhookGet", WEBHOOK_PATH, webhookEndpoint))
   .annotate(HttpApi.RedactedNames, { params: ["token"] }) {}
 
+class EnvironmentForkHttpApi extends HttpApiGroup.make("fork").add(
+  HttpApiEndpoint.post("editThread", "/api/fork/threads/:threadId/edit-fork", {
+    headers: OrchestrationProtocolHeaders,
+    params: EnvironmentOrchestrationThreadSnapshotParams,
+    payload: ForkEditThreadInput,
+    success: ForkEditThreadResult,
+    error: EnvironmentOrchestrationThreadHistoryErrors,
+  }).middleware(EnvironmentAuthenticatedAuth),
+) {}
+
 export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMetadataHttpApi)
   .add(EnvironmentAuthHttpApi)
   .add(EnvironmentMcpOAuthHttpApi)
   .add(EnvironmentOrchestrationHttpApi)
+  .add(EnvironmentForkHttpApi)
   .add(EnvironmentPullRequestsHttpApi)
   .add(EnvironmentPreviewHttpApi)
   .add(EnvironmentProjectsHttpApi)
