@@ -22,15 +22,23 @@ write_plist() {
   local socket_env=""
   [[ -n "${tailscale_socket}" ]] &&
     socket_env="<key>T3CODE_TAILSCALE_SOCKET</key><string>${tailscale_socket}</string>"
+  local server_bin
+  server_bin="$(command -v node)"
+  local bundle_assoc=""
+  if [[ -x "/Applications/T3 Code Server.app/Contents/MacOS/T3CodeServer" ]]; then
+    server_bin="/Applications/T3 Code Server.app/Contents/MacOS/T3CodeServer"
+    bundle_assoc="  <key>AssociatedBundleIdentifiers</key><string>dev.t3code.server</string>"
+  fi
   cat >"${plist}" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>Label</key><string>${label}</string>
+${bundle_assoc}
   <key>ProgramArguments</key>
   <array>
-    <string>$(command -v node)</string>
+    <string>${server_bin}</string>
     <string>${PWD}/apps/server/dist/bin.mjs</string>
     <string>--port</string><string>${port}</string>
     <string>--no-browser</string>
