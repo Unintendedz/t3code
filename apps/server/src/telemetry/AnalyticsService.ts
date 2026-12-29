@@ -245,7 +245,7 @@ export const make = Effect.gen(function* () {
       ),
       flush: Effect.void,
       recordOwners: Effect.fn("AnalyticsService.recordOwners")(() => Effect.void),
-      watchOwners: () => Effect.void,
+      watchOwners: Effect.fn("AnalyticsService.watchOwners")(() => Effect.void),
     });
   }
   const deniedByPolicy = ManagedPolicy.deniedBy(yield* ManagedPolicy.ManagedPolicy, "telemetry");

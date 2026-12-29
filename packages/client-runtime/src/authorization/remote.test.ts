@@ -336,42 +336,44 @@ describe("remote environment authorization", () => {
     }),
   );
 
-  it.effect("keeps analytics out of the handshake when consent is missing and never reads device ids", () =>
-    Effect.gen(function* () {
-      let enabled = false;
-      let reads = 0;
-      const connect = resolveDirectBearerWebSocketConnection({
-        wsBaseUrl: "wss://remote.example.com/",
-        bearerToken: "bearer-token",
-        clientMetadata: { label: "Test", surface: "mobile", deviceType: "mobile" },
-        connectionMethod: "direct",
-      }).pipe(
-        Effect.provideService(ClientCapabilities.CloudSession, {
-          identity: Effect.succeedSome({ accountId: "user_connect" }),
-          clerkToken: Effect.succeed("clerk-token"),
-        }),
-        Effect.provideService(ClientCapabilities.AnalyticsDevice, {
-          enabled: () => enabled,
-          labs: () => ["mcpGateway"],
-          id: Effect.gen(function* () {
-            reads++;
-            enabled = false;
-            return yield* Effect.succeedSome("device-1");
+  it.effect(
+    "keeps analytics out of the handshake when consent is missing and never reads device ids",
+    () =>
+      Effect.gen(function* () {
+        let enabled = false;
+        let reads = 0;
+        const connect = resolveDirectBearerWebSocketConnection({
+          wsBaseUrl: "wss://remote.example.com/",
+          bearerToken: "bearer-token",
+          clientMetadata: { label: "Test", surface: "mobile", deviceType: "mobile" },
+          connectionMethod: "direct",
+        }).pipe(
+          Effect.provideService(ClientCapabilities.CloudSession, {
+            identity: Effect.succeedSome({ accountId: "user_connect" }),
+            clerkToken: Effect.succeed("clerk-token"),
           }),
-        }),
-      );
-      expect(yield* connect).toEqual({
-        socketUrl: "wss://remote.example.com/ws",
-        socketHeaders: { authorization: "Bearer bearer-token" },
-      });
-      expect(reads).toBe(0);
-      enabled = true;
-      const connected = yield* connect;
-      const connectedUrl = new URL(connected.socketUrl);
-      expect(connectedUrl.searchParams.get("clientOwner")).toBeNull();
-      expect(connectedUrl.searchParams.get("clientDevice")).toBeNull();
-      expect(connectedUrl.searchParams.get("clientLabs")).toBeNull();
-      expect(reads).toBe(0);
-    }),
+          Effect.provideService(ClientCapabilities.AnalyticsDevice, {
+            enabled: () => enabled,
+            labs: () => ["mcpGateway"],
+            id: Effect.gen(function* () {
+              reads++;
+              enabled = false;
+              return yield* Effect.succeedSome("device-1");
+            }),
+          }),
+        );
+        expect(yield* connect).toEqual({
+          socketUrl: "wss://remote.example.com/ws",
+          socketHeaders: { authorization: "Bearer bearer-token" },
+        });
+        expect(reads).toBe(0);
+        enabled = true;
+        const connected = yield* connect;
+        const connectedUrl = new URL(connected.socketUrl);
+        expect(connectedUrl.searchParams.get("clientOwner")).toBeNull();
+        expect(connectedUrl.searchParams.get("clientDevice")).toBeNull();
+        expect(connectedUrl.searchParams.get("clientLabs")).toBeNull();
+        expect(reads).toBe(0);
+      }),
   );
 });

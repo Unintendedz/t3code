@@ -172,6 +172,53 @@ it.layer(NodeServices.layer)("HealthTelemetry", (it) => {
       ]);
     }),
   );
+
+  it.effect(
+    "short-circuits without writing telemetry-health.json when telemetry is locked off",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const statePath = path.join(config.stateDir, "telemetry-health.json");
+        const events: Array<Recorded> = [];
+        const analytics = Layer.succeed(AnalyticsService.AnalyticsService, {
+          ...makeTestAnalytics((event, properties) =>
+            Effect.sync(() => {
+              events.push([event, properties]);
+              return false;
+            }),
+          ),
+          status: Effect.succeed({
+            effectiveTier: "off" as const,
+            configuredTier: "off" as const,
+            lockedBy: "environment" as const,
+            lockDetail: "T3CODE_TELEMETRY_HOST",
+          }),
+        });
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const context = yield* Layer.build(
+              HealthTelemetry.layer.pipe(
+                Layer.provide(analytics),
+                Layer.provide(Layer.succeed(ServerConfig.ServerConfig, config)),
+                Layer.provide(Layer.succeed(HostProcess.Platform, "linux")),
+                Layer.provide(DesktopTelemetryReceiver.layerTest()),
+              ),
+            );
+            const health = yield* Effect.provide(HealthTelemetry.HealthTelemetry, context);
+            yield* health.updateSettled({
+              id: "update-1",
+              fromVersion: "1.0.0",
+              targetVersion: "1.1.0",
+              status: "committed",
+            });
+          }),
+        );
+        assert.isFalse(yield* fileSystem.exists(statePath));
+        assert.deepEqual(events, []);
+      }).pipe(Effect.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-health-off-" }))),
+  );
 });
 
 describe("tool names", () => {
