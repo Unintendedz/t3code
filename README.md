@@ -20,8 +20,9 @@
 
 All fork scripts isolate state in `~/.t3-private` (`T3CODE_HOME`) on port `3780` (`T3CODE_PORT`), separate from an official `~/.t3` install:
 
-- [`scripts/fork-serve.sh`](./scripts/fork-serve.sh) — Run the built server as a macOS `launchd` user agent (`--tailscale-serve`, auto-start on login, waits until ready on `start`/`restart`, disables `T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD`). Subcommands: `start | stop | restart | status | pair [--local] | log`.
-- [`scripts/fork-desktop.sh`](./scripts/fork-desktop.sh) — Build and launch the Electron desktop client in remote-only mode so it connects to the background server without contending for the database. Supports installing a `/Applications/T3 Code (Private).app` launcher. Subcommands: `start | foreground | build | install-app | uninstall-app | pair | log`.
+- [`scripts/fork-serve.sh`](./scripts/fork-serve.sh) — Run the built server as a macOS `launchd` user agent (auto-skips `--tailscale-serve` when `com.local.t3-media-proxy` fronts `:3780`, auto-start on login, waits until ready, disables `T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD`). Subcommands: `start | stop | restart | reload | status | pair [--local] | log` (`reload` runs `launchctl kickstart -k` without overwriting your plist).
+- [`scripts/fork-deploy.sh`](./scripts/fork-deploy.sh) + [`scripts/fork-sign-local.mjs`](./scripts/fork-sign-local.mjs) — Package `T3 Code (Privacy).app` locally (`--target dir --arch arm64`, with automatic pnpm 12 shim fallback if global pnpm is older), sign with the local Code Signing identity (`T3 Code Privacy Local`, preserving macOS TCC permissions across upgrades without needing notarization or `sudo`), pre-stage via `rsync` to local `/Applications` and remote Macs (`mba`, fallback `mba-ts`), and perform a graceful atomic swap + auto-relaunch. Public cert is archived at `~/.t3-private/codesign/t3-privacy-local.pem`.
+- [`scripts/fork-desktop.sh`](./scripts/fork-desktop.sh) — Launch the unpacked Electron desktop client in remote-only mode or install a lightweight launcher. Subcommands: `start | foreground | build | install-app | uninstall-app | pair | log`.
 - [`scripts/fork-migrate.sh`](./scripts/fork-migrate.sh) — One-way copy of projects, threads, attachments, settings, themes, keybindings, and provider credentials from an official T3 Code install (`~/.t3`) into `~/.t3-private`, stripping T3 Connect / cloud keys, auth sessions, and telemetry IDs (with automatic backup of previous fork data).
 - [`scripts/fork-sync.sh`](./scripts/fork-sync.sh) — Rebase `privacy` onto upstream (`latest` release, `main`, or a specific tag), reinstall dependencies, run the telemetry privacy test, and rebuild.
 
@@ -47,12 +48,12 @@ pnpm install
 ./scripts/fork-migrate.sh
 ```
 
-To keep up with upstream later:
+To keep up with upstream and seamlessly update server + desktop apps on MBP and MBA later:
 
 ```bash
 git remote add upstream https://github.com/pingdotgg/t3code.git
-./scripts/fork-sync.sh        # latest upstream release (or pass `main` / `<tag>`)
-./scripts/fork-serve.sh restart
+./scripts/fork-sync.sh                                # latest upstream release (or `main` / `<tag>`)
+./scripts/fork-deploy.sh --skip-build --reload-server # package, local-sign, atomic swap MBP + MBA, reload server
 ```
 
 ---

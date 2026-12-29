@@ -2,7 +2,7 @@
 # Run this fork's built server as a launchd user agent with its own data directory,
 # reachable from this machine and over Tailscale HTTPS. It starts at login and restarts
 # if it exits.
-#   scripts/fork-serve.sh start|stop|restart|status|pair|log
+#   scripts/fork-serve.sh start|stop|restart|reload|status|pair|log
 set -euo pipefail
 cd "$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -16,12 +16,30 @@ plist="$HOME/Library/LaunchAgents/${label}.plist"
 domain="gui/$(id -u)"
 # A tailscaled on a non-default socket (tailscale --socket=...). Baked into the service at start.
 tailscale_socket="${T3CODE_TAILSCALE_SOCKET:-}"
+# Omit --tailscale-serve automatically when a local reverse proxy (e.g. t3-media-proxy) fronts :3780.
+tailscale_serve="${T3CODE_TAILSCALE_SERVE:-auto}"
 mkdir -p "${t3_home}" "$(dirname "${plist}")" "$(dirname "${log_file}")"
+
+should_enable_tailscale_serve() {
+  case "${tailscale_serve}" in
+    true|1|yes) return 0 ;;
+    false|0|no) return 1 ;;
+    auto)
+      [[ -f "$HOME/Library/LaunchAgents/com.local.t3-media-proxy.plist" ]] && return 1
+      return 0
+      ;;
+    *) return 0 ;;
+  esac
+}
 
 write_plist() {
   local socket_env=""
   [[ -n "${tailscale_socket}" ]] &&
     socket_env="<key>T3CODE_TAILSCALE_SOCKET</key><string>${tailscale_socket}</string>"
+  local tailscale_serve_arg=""
+  if should_enable_tailscale_serve; then
+    tailscale_serve_arg="    <string>--tailscale-serve</string>"
+  fi
   local server_bin
   server_bin="$(command -v node)"
   local bundle_assoc=""
@@ -42,7 +60,7 @@ ${bundle_assoc}
     <string>${PWD}/apps/server/dist/bin.mjs</string>
     <string>--port</string><string>${port}</string>
     <string>--no-browser</string>
-    <string>--tailscale-serve</string>
+${tailscale_serve_arg}
   </array>
   <key>EnvironmentVariables</key>
   <dict>
@@ -105,6 +123,18 @@ case "${1:-status}" in
     wait_ready
     echo "Restarted ${label}."
     ;;
+  reload)
+    if loaded; then
+      launchctl kickstart -k "${domain}/${label}"
+      wait_ready
+      echo "Reloaded ${label} in-place (kept existing plist)."
+    else
+      write_plist
+      launchctl bootstrap "${domain}" "${plist}"
+      wait_ready
+      echo "Started ${label}."
+    fi
+    ;;
   status) launchctl print "${domain}/${label}" 2>/dev/null | sed -n '/^\tstate =/p;/^\tpid =/p' || echo "Not loaded." ;;
   pair)
     # One-time tokens expire; mint one right before pasting it.
@@ -122,7 +152,7 @@ case "${1:-status}" in
     ;;
   log) tail -n 60 "${log_file}" ;;
   *)
-    echo "Usage: $0 start|stop|restart|status|pair [--local]|log" >&2
+    echo "Usage: $0 start|stop|restart|reload|status|pair [--local]|log" >&2
     exit 1
     ;;
 esac
